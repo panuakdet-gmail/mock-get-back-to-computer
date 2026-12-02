@@ -4,7 +4,7 @@ A skill for [Claude Code](https://claude.com/claude-code) that **shouts for you*
 
 You set Claude working on something long, and you walk away — kitchen, garden, the next building. Ten seconds later it hits a login that wants a one-time code that expires in sixty seconds. It prints a polite line into the terminal and waits. You are not there to read it. The code expires, the session dies, and you come back forty minutes later to find nothing happened.
 
-This skill makes noise instead. When Claude reaches the wall, it starts a siren — macOS system sounds, layered and repeating, plus a synthesised voice saying what it needs — and the siren **escalates** the longer you ignore it. The moment you sit down and type anything at all, it goes silent.
+This skill makes noise instead. When Claude reaches the wall, it starts a siren — macOS system sounds, layered and repeating, plus a synthesised voice saying what it needs — and the siren **escalates** the longer you ignore it. It goes silent when you press two keys quickly, shake the mouse, or send any message, and a short two-note chime tells you the stop worked.
 
 > **Claude Code** is Anthropic's coding assistant that runs in your terminal — the black window where you type commands. A **skill** is a set of instructions you can hand it on demand by typing a `/` command.
 
@@ -26,7 +26,7 @@ You do **not** need to remember to turn the speakers up — the alarm does that 
 
 ## Installing
 
-The alarm needs Claude Code, so there is no option for other agents. It has two parts: the **skill** itself, and one small **hook**, a line of configuration that lets the alarm stop the instant you type. Option 1 sets up both. Pick one option.
+The alarm needs Claude Code, so there is no option for other agents. It has two parts: the **skill** itself, and one small **hook**, a line of configuration that lets the alarm stop when you send a message. Option 1 sets up both. Pick one option.
 
 ### Option 1 — ask Claude Code to do it
 
@@ -76,7 +76,7 @@ Then restart Claude Code and set up the hook. To update, delete the downloaded `
 
 ### The hook
 
-A **hook** is a command Claude Code runs automatically at a fixed moment. This one runs on `UserPromptSubmit` — every time you press Enter on a message — and all it does is kill any alarm that is sounding. That is why the siren stops the instant you type, even while Claude is still stuck mid-task and cannot act for itself.
+A **hook** is a command Claude Code runs automatically at a fixed moment. This one runs on `UserPromptSubmit` — every time you press Enter on a message — and all it does is kill any alarm that is sounding. That is why the siren stops when you send a message, even while Claude is still stuck mid-task and cannot act for itself.
 
 Add it to `~/.claude/settings.json`:
 
@@ -105,9 +105,21 @@ Register the alarm-stop.sh script from the mock-get-back-to-computer skill
 as a UserPromptSubmit hook in my Claude Code settings.
 ```
 
-Two things worth knowing. The two scripts **run where they are installed** — do not copy them somewhere else, because the hook hard-codes one path and a second copy would drift out of step with it. And register **only** `UserPromptSubmit`: a `Stop` hook would kill the alarm a few seconds after it started, which defeats the point.
+Two things worth knowing. The scripts **run where they are installed** — do not copy them somewhere else, because the hook hard-codes one path and a second copy would drift out of step with it. And register **only** `UserPromptSubmit`: a `Stop` hook would kill the alarm a few seconds after it started, which defeats the point.
 
-Without the hook everything still works, except the alarm will not stop when you type — you would have to wait out the time limit. Worth the two minutes.
+Without the hook, the alarm on a Mac still stops on the keyboard or mouse gesture described below, but not when you send a message. On Windows it runs until the time limit. Worth the two minutes.
+
+### Stopping the alarm
+
+There are three ways, and the first two do not use any of your Claude usage:
+
+1. **Press two keys within a second, or shake the mouse.** Any two keys count, including Shift and Control. A shake means moving the mouse or a finger on the trackpad back and forth a few times. One key press or one bump of the desk does not stop the alarm, so the cat cannot silence it by accident.
+2. **Send a message that is only a full stop (`.`).** The hook stops the alarm and discards the message, so Claude does not receive it and does not reply. You see "The alarm is stopped. Claude did not receive this message."
+3. **Send any other message.** The alarm stops and Claude receives the message as usual.
+
+Each of these ends with a short two-note chime, so you know the stop worked. When the alarm ends because its time limit ran out, it does not chime.
+
+The gesture, the full-stop message and the chime exist on macOS only. On Windows, the alarm stops when you send any message.
 
 ## Using it
 
@@ -186,6 +198,8 @@ skills/mock-get-back-to-computer/
 └── assets/
     ├── alarm-start.sh    starts the escalating alarm, manages the volume, returns instantly
     ├── alarm-stop.sh     silences every running alarm — this is what the hook runs
+    ├── alarm-watch.js    watches for two key presses or a mouse shake, and stops the alarm
+    ├── chime.wav         the two-note chime played when you stop the alarm
     ├── alarm-start.ps1   the same two jobs on Windows (untested)
     ├── alarm-stop.ps1
     └── win-audio.ps1     Windows volume control, used by both .ps1 scripts
@@ -193,7 +207,7 @@ skills/mock-get-back-to-computer/
 
 ## Windows
 
-The Windows version is offered **as a courtesy, with no guarantee**. It was written without a Windows machine and has never been run. It tries to do everything the Mac version does, using sounds, a voice, and a notification that come with Windows.
+The Windows version is offered **as a courtesy, with no guarantee**. It was written without a Windows machine and has never been run. It tries to do what the Mac version does, except for the keyboard and mouse gesture, the full-stop message and the chime, using sounds, a voice, and a notification that come with Windows.
 
 The skill tells Claude Code that it is responsible for making the alarm work on your machine. The first time you use it, Claude Code plays a short test alarm and asks what you heard. If a part does not work, it fixes it or drops it, so you end up with a simpler alarm rather than none, for example a siren and a notification without the voice.
 

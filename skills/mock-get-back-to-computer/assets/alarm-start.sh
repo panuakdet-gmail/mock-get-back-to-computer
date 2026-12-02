@@ -9,6 +9,10 @@
 #
 # Returns immediately, printing the process-group id of the running alarm.
 #
+# The alarm also stops by itself when alarm-watch.js sees two key presses
+# within a second or a mouse shake. Every stop made by the user ends with a
+# two-note chime (chime.wav).
+#
 # An alarm nobody can hear has failed at its only job, so this also manages the
 # system output volume: it unmutes, raises the level to a floor if it is below
 # one, escalates that floor as the wait drags on, and puts everything back when
@@ -82,7 +86,7 @@ ramp_volume() {
     [ "$manage_volume" -eq 1 ] || return 0
 
     # A mid-alarm mute means "quiet" — stand down from managing audio for the
-    # rest of the run. The alarm keeps looping; typing is still what stops it.
+    # rest of the run. The alarm keeps looping until a gesture, a prompt or the time limit stops it.
     if [ "$(mute_get)" = true ]; then
         user_muted=1
         manage_volume=0
@@ -122,7 +126,36 @@ ramp_volume() {
 }
 
 # This process is its own group leader, so $$ is the pgid stop.sh will signal.
-trap 'restore_audio; rm -f "$STATE/$$.pgid"; exit 0' TERM INT HUP EXIT
+# The trap clears itself first, then signals the whole group on the way out, so
+# the gesture watcher below never outlives the alarm (for example when the
+# time limit ends the loop).
+#
+# Order matters: silence the siren, speech and watcher first; then play the
+# two-note chime that tells the user the stop worked, while the volume is still
+# at the alarm's level; then put the volume back. TERM is ignored here so the
+# group signal does not end this process before the chime. The time limit ends
+# the alarm without a chime, because then no one stopped it.
+HERE=$(cd "$(dirname "$0")" && pwd)
+timed_out=0
+cleanup() {
+    trap '' TERM INT HUP
+    trap - EXIT
+    kill -TERM -- -$$ 2>/dev/null
+    [ "$timed_out" -eq 1 ] || afplay "$HERE/chime.wav" 2>/dev/null
+    restore_audio
+    rm -f "$STATE/$$.pgid"
+    exit 0
+}
+trap cleanup TERM INT HUP EXIT
+
+# ---------------------------------------------------------- gesture watcher --
+# alarm-watch.js exits 0 when the user presses two keys within a second or
+# shakes the mouse. That stops the alarm with no prompt sent to Claude. If the
+# watcher fails for any reason it exits non-zero and the alarm keeps sounding.
+if [ -f "$HERE/alarm-watch.js" ]; then
+    ( osascript -l JavaScript "$HERE/alarm-watch.js" >/dev/null 2>&1 \
+        && kill -TERM -- -$$ 2>/dev/null ) &
+fi
 
 # Stashed for alarm-stop.sh, which restores these too — the trap covers the
 # normal path, the file covers a kill -9, a crash, or a reboot mid-alarm.
@@ -169,7 +202,10 @@ speak() {  # speak <voice> <text>
 
 round=0
 while :; do
-    [ "$deadline" -ne 0 ] && [ "$(date +%s)" -ge "$deadline" ] && break
+    if [ "$deadline" -ne 0 ] && [ "$(date +%s)" -ge "$deadline" ]; then
+        timed_out=1
+        break
+    fi
     round=$((round + 1))
 
     # Escalation ladder: more siren, more speech, less silence between rounds.
@@ -180,15 +216,20 @@ while :; do
 
     ramp_volume
 
+    # Wait for the siren sounds by pid: a bare `wait` would also wait for the
+    # gesture watcher, which runs for the whole alarm.
     i=0
+    pids=""
     while [ "$i" -lt "$pairs" ]; do
         afplay "$SOUNDS/Sosumi.aiff" 2>/dev/null &
+        pids="$pids $!"
         sleep 0.22
         afplay "$SOUNDS/Basso.aiff" 2>/dev/null &
+        pids="$pids $!"
         sleep 0.22
         i=$((i + 1))
     done
-    wait
+    wait $pids
 
     waited=$(elapsed_phrase)
     if [ -n "$waited" ]; then waited_line=" Waiting $waited."; else waited_line=""; fi

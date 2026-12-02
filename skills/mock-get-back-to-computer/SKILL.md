@@ -6,7 +6,9 @@ description: >-
   point it cannot pass without them: a code to read off the screen, a prompt to
   approve, a device to touch, a credential only they can type. The user names
   the condition to wait for; Claude watches for it, fires the alarm, and the
-  alarm dies the instant the user types anything. The spoken message is drawn
+  alarm stops when the user presses two keys within a second, shakes the
+  mouse, or submits any prompt (the prompt `.` stops it without a model turn).
+  The spoken message is drawn
   from context, falling back to "get back to the computer", and each round also
   says how long the alarm has been waiting. The alarm manages the system output
   volume so it cannot fail silently on a muted or quiet Mac, escalating the
@@ -43,9 +45,21 @@ The instant-stop behaviour depends on a hook registered in `~/.claude/settings.j
 
 On Windows the command is `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:/absolute/path/to/assets/alarm-stop.ps1"` instead.
 
-The harness runs that on every prompt submission, which is why the alarm dies even while Claude is blocked inside a long tool call. **If the hook is missing, install it before using the skill** — use the `update-config` skill rather than hand-editing the JSON.
+The harness runs that on every prompt submission, which is why the alarm dies even while Claude is blocked inside a long tool call. The same hook implements the stop word described in [Ways to stop the alarm](#ways-to-stop-the-alarm). **If the hook is missing, install it before using the skill** — use the `update-config` skill rather than hand-editing the JSON.
 
-Unlike most skills here, `assets/alarm-start.sh` and `assets/alarm-stop.sh` **run in place and must not be copied elsewhere** — the hook hard-codes one absolute path, and a second copy would drift out of sync with it. Register only `UserPromptSubmit`; a `Stop` hook would kill the alarm seconds after starting it.
+Unlike most skills here, `assets/alarm-start.sh`, `assets/alarm-stop.sh`, `assets/alarm-watch.js` and `assets/chime.wav` **run in place and must not be copied elsewhere** — the hook hard-codes one absolute path, and a second copy would drift out of sync with it. Register only `UserPromptSubmit`; a `Stop` hook would kill the alarm seconds after starting it.
+
+## Ways to stop the alarm
+
+There are three, and the first two cost no tokens:
+
+1. **A gesture on the keyboard or mouse.** `assets/alarm-watch.js` runs beside the alarm and stops it when it sees two key presses within one second, or a mouse or trackpad shake (three changes of direction within 1.5 seconds, each stroke at least 50 points long). A single key press or a single bump of the mouse does not stop it. The watcher needs no macOS permission. It cannot tell which key was pressed, so any two keys count, including modifier keys such as Shift and Control.
+2. **The stop word `.`** A prompt that is exactly `.` stops the alarm and is blocked by the hook, so Claude Code discards it without a model turn. The user sees "The alarm is stopped. Claude did not receive this message." When no alarm is running, `.` is an ordinary prompt.
+3. **Any other prompt.** It stops the alarm and goes to Claude as usual.
+
+**Every stop by the user ends with a two-note rising chime** (`assets/chime.wav`), played at the alarm's volume before the volume is restored, so the user knows the stop worked. The time limit ends the alarm without the chime.
+
+If the watcher fails to start, the alarm keeps sounding and ways 2 and 3 still work. The gesture and the stop word exist only in the macOS scripts; the Windows port stops on any prompt.
 
 ## What it does to your volume
 
@@ -124,11 +138,13 @@ It detaches and **returns immediately**, printing the process-group id. Do **not
 
 ### 4. Say why, on screen
 
-Print one line naming exactly what you need, including any code or value the user must read back, and note the wall-clock time the alarm started so the elapsed figure spoken aloud has a written counterpart. If the alarm raised the volume or unmuted, say so in the same place — silent audio changes are the kind of thing that makes people distrust a tool. Someone walking in cold should learn what is wanted without scrolling. Then stop talking — a returning user does not want a wall of text between them and the thing that is waiting.
+Print one line naming exactly what you need, including any code or value the user must read back, and note the wall-clock time the alarm started so the elapsed figure spoken aloud has a written counterpart. If the alarm raised the volume or unmuted, say so in the same place — silent audio changes are the kind of thing that makes people distrust a tool. Someone walking in cold should learn what is wanted without scrolling. End with one line on how to stop the alarm: `To stop the alarm: press any two keys quickly, shake the mouse, or send "."` Then stop talking — a returning user does not want a wall of text between them and the thing that is waiting.
 
 ### 5. Stand down
 
-The hook silences the alarm the moment the user types. **You do not need to stop it yourself**, and you should not spend a tool call doing so.
+The user stops the alarm with a gesture, the stop word, or a prompt (see [Ways to stop the alarm](#ways-to-stop-the-alarm)). **You do not need to stop it yourself**, and you should not spend a tool call doing so.
+
+A gesture or the stop word starts no turn, so you learn the user is back only when a watcher reports or they send a prompt. If the thing you needed can be checked by a command, keep a watcher on it so you can continue without a prompt.
 
 When they answer, open with what you needed. Do not recap the alarm, apologise for the noise, or narrate the wait.
 
@@ -138,7 +154,7 @@ If the noise continues after the user has spoken, the hook is broken. **Say so p
 
 The Windows port is `assets/alarm-start.ps1`, `assets/alarm-stop.ps1`, and `assets/win-audio.ps1` (volume control, used by both). **It was written without a Windows machine and has never been run.** The author provides it as a courtesy, not a guarantee. **You, the agent on this machine, are responsible for making it work.**
 
-It mirrors the Mac version: a siren from the `.wav` files in `C:\Windows\Media`, speech through the voice built into Windows, the same volume increases and restore, and one Windows notification at the start. It must run under Windows PowerShell 5.1 (`powershell.exe`), not PowerShell 7 (`pwsh`), which lacks the speech library; the launcher handles that itself.
+It mirrors the Mac version except for the gesture, the stop word and the chime, which it lacks: a siren from the `.wav` files in `C:\Windows\Media`, speech through the voice built into Windows, the same volume increases and restore, and one Windows notification at the start. It must run under Windows PowerShell 5.1 (`powershell.exe`), not PowerShell 7 (`pwsh`), which lacks the speech library; the launcher handles that itself.
 
 **Test it once, with the user present, before relying on it.** The first time this skill is used on a Windows machine, or right after installing it:
 
@@ -156,7 +172,7 @@ It mirrors the Mac version: a siren from the `.wav` files in `C:\Windows\Media`,
 - The alarm dies as soon as the command that launched it returns → start it some other way that outlives the command, for example through `cmd /c start`.
 - The hook does not stop it → fix the hook first. Without it, the alarm runs until its time limit.
 
-Keep the spirit of the Mac version: loud enough to be noticed from another room, escalating, and silent the instant the user types. Tell the user plainly which parts work on their machine and which you dropped.
+Keep the spirit of the Mac version: loud enough to be noticed from another room, escalating, and silent the instant the user submits a prompt. Tell the user plainly which parts work on their machine and which you dropped.
 
 ## Rules
 
